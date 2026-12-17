@@ -481,9 +481,11 @@ def sign_change(position, values, direction, lower, upper):
 
 
 def vortex_sizes(x, y, shear):
+    x, y, inner = x[1:-1], y[1:-1], np.s_[1:-1]
+    upstream, downstream, bottom = shear[inner, 0], shear[inner, -1], shear[0, inner]
     return (
-        sign_change(y, shear[:, 0], 1, 0, 0.5)[-1], sign_change(x, shear[0], -1, 0, 0.5)[-1],
-        sign_change(y, shear[:, -1], 1, 0, 0.5)[-1], 1 - sign_change(x, shear[0], 1, 0.5, 1)[0],
+        sign_change(y, upstream, 1, 0, 0.5)[0], sign_change(x, bottom, -1, 0, 0.5)[0],
+        sign_change(y, downstream, 1, 0, 0.5)[0], 1 - sign_change(x, bottom, 1, 0.5, 1)[-1],
     )
 
 

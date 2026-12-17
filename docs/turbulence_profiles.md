@@ -74,7 +74,12 @@ downstream (`x = L`) and bottom (`y = 0`) walls at mid-span, from the moments an
 as `1/2 (d<u_x>/dy + d<u_y>/dx)` with second- and fourth-order differences of the
 mean velocity. `vortex_sizes.dat` holds the height and length, over `L`, of the
 upstream (USV) and downstream (DSV) corner vortices: the point where `<S_xy>`
-changes sign on each wall, by linear interpolation between nodes.
+changes sign on each wall, by linear interpolation between nodes. The sign
+change nearest to the vortex's corner is used, after the tertiary corner eddy;
+the corner nodes are excluded. From `run/`, `python3 ../post/plot_vortex_area.py`
+plots the triangle area `bh/(2L^2)` of both vortices against SAR for every
+Reynolds number with at least two SARs, in `vortex_area_re<Re>.pdf`. At
+`Re = 10000` it adds the LES of Samantaray & Das (2018, Table III, `Re = 11800`).
 
 The Kolmogorov map takes, at each `(x, y)`, the smallest `eta_K` over all `z`,
 divided by the grid spacing; nodes with a ratio below 1 are red.

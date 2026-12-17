@@ -59,6 +59,8 @@ bool writeSimulationMetadata(const std::filesystem::path &statistics_directory)
          << "BMBC = " << (BMBC_ENABLED_VALUE ? "true" : "false") << '\n'
          << "BMBC sample interval = " << BMBC_SAMPLE_INTERVAL << '\n'
          << "BMBC block samples = " << BMBC_BLOCK_SAMPLES_VALUE << '\n'
+         << "Budget statistics = " << (BUDGET_ENABLED ? "true" : "false") << '\n'
+         << "Budget sample interval = " << BUDGET_SAMPLE_INTERVAL << '\n'
          << "Global statistics = " << (SAVE_KINETIC_ENERGY_OUTPUT ? "true" : "false") << '\n'
          << "Global statistics interval = " << KINETIC_ENERGY_INTERVAL << '\n'
          << "Checkpoint interval = " << CHECKPOINT_INTERVAL << '\n'

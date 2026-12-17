@@ -69,13 +69,20 @@ __global__ void gpuInitializeEquilibrium(LBMState state)
 }
 } // namespace
 
-void allocateLBMState(LBMState &state)
+void allocateLBMState(LBMState &state, dfloat *shared_host)
 {
-    state.h_moments = new (std::nothrow) dfloat[NUMBER_LBM_NODES * NUMBER_MOMENTS];
+    state.h_moments = shared_host != nullptr
+        ? shared_host
+        : new (std::nothrow) dfloat[NUMBER_LBM_NODES * NUMBER_MOMENTS];
     if (state.h_moments == nullptr)
         throw std::bad_alloc();
 
     checkCuda(cudaMalloc(reinterpret_cast<void **>(&state.d_moments), MEM_SIZE_MOM));
+}
+
+void releaseSharedHostMoments(LBMState &state)
+{
+    state.h_moments = nullptr;
 }
 
 void freeLBMState(LBMState &state)

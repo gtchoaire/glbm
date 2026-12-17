@@ -180,6 +180,10 @@ def plot_probe() -> None:
     figure, axis = plt.subplots()
     for name in ("x", "y", "z"):
         axis.loglog(spectrum["frequency_star"], spectrum[f"u{name}"], label=rf"$u_{name}$")
+    frequency = np.array([0.1, 1.5])
+    anchor = 5 * np.interp(0.4, spectrum["frequency_star"], spectrum["ux"])
+    axis.loglog(frequency, anchor * (frequency / 0.4) ** (-5 / 3), color=BLACK, linestyle=":", linewidth=0.8)
+    axis.text(0.45, anchor, r"$f^{-5/3}$", ha="left", va="bottom")
     save(figure, axis, "probe_spectrum", r"$fL/U$", r"$E_{ii}(f)/(UL)$", loc="best")
 
 

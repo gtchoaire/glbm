@@ -84,10 +84,10 @@ class TurbulenceProfilesTest(unittest.TestCase):
         position = np.linspace(0, 1, 201)
         shear = np.zeros((201, 201))
         shear[:, 0] = np.interp(position, [0, 0.03, 0.2, 0.5, 1], [0.1, 0, -0.1, 0.4, 1])
-        shear[:, -1] = np.interp(position, [0, 0.02, 0.3, 0.5, 1], [0.1, 0, -0.2, 0.3, 1])
+        shear[:, -1] = np.interp(position, [0, 0.02, 0.2, 0.3, 0.35, 0.4, 1], [0.1, 0, -0.1, 0.1, -0.1, 0.4, 1])
         shear[0] = np.interp(position, [0, 0.02, 0.2, 0.4, 0.7, 0.9, 1], [-0.1, 0, 0.2, -0.3, -0.2, 0.3, 0.2])
         sizes = MODULE.vortex_sizes(position, position, shear)
-        np.testing.assert_allclose(sizes, [0.26, 0.28, 0.38, 0.22], atol=1e-12)
+        np.testing.assert_allclose(sizes, [0.26, 0.28, 0.25, 0.22], atol=1e-12)
 
     def test_spectrum_integrates_to_the_variance(self):
         series = np.random.default_rng(2).standard_normal(40000)

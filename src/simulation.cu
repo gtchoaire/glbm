@@ -21,6 +21,7 @@
 #include "../include/statisticsConfig.h"
 #include "../include/bmbc.cuh"
 #include "../include/bmbcIO.cuh"
+#include "../include/budgetStatistics.h"
 
 namespace
 {
@@ -100,7 +101,8 @@ void runSimulation()
         DeviceDomain &domain = *domains.back();
         checkCuda(cudaSetDevice(domain.device_id));
         allocateLBMState(domain.state);
-        allocateLBMState(domain.next_state);
+        // Only the current state is ever copied to the host.
+        allocateLBMState(domain.next_state, domain.state.h_moments);
         if (!initializeNodeTypes(domain))
             throw std::runtime_error("Failed to initialize node types");
 
@@ -150,7 +152,8 @@ void runSimulation()
     if constexpr (!RESTART_ENABLED)
         if (std::filesystem::exists(checkpoint_output_path) ||
             std::filesystem::exists(localFieldStatisticsPath(statistics_directory)) ||
-            std::filesystem::exists(statistics_directory / "bmbc_blocks.bin"))
+            std::filesystem::exists(statistics_directory / "bmbc_blocks.bin") ||
+            std::filesystem::exists(budgetStatisticsPath(statistics_directory)))
             throw std::runtime_error("Run directory already contains results; set restart_path or use another directory");
 
     if (!writeSimulationMetadata(statistics_directory))
@@ -293,7 +296,8 @@ void runSimulation()
             }
             checkCuda(cudaSetDevice(domains[0]->device_id));
         }
-        if constexpr (RESTART_ENABLED)
+        // A restart before the statistics window has nothing to restore.
+        if (RESTART_ENABLED && expected_bmbc_samples > 0)
         {
             restoreBMBCSnapshot(
                 bmbc,
@@ -305,8 +309,38 @@ void runSimulation()
         }
     }
 
+    // Full-volume averages for the turbulent kinetic energy budget, kept in
+    // host memory. They share the statistics window, with their own interval.
+
+    BudgetStatistics budget;
+
+    if constexpr (BUDGET_ENABLED)
+    {
+        allocateBudgetStatistics(budget, stats_start_step, stats_end_step, BUDGET_SAMPLE_INTERVAL);
+        std::vector<dfloat *> host_moments;
+        for (int gpu = 0; gpu < NUM_GPUS; ++gpu)
+        {
+            checkCuda(cudaSetDevice(domains[gpu]->device_id));
+            host_moments.push_back(domains[gpu]->state.h_moments);
+        }
+        pinBudgetHostMoments(budget, host_moments);
+
+        const size_t expected_budget_samples =
+            samplesThroughStep(completed_steps, BUDGET_SAMPLE_INTERVAL);
+        if (expected_budget_samples > 0)
+        {
+            readBudgetStatistics(budget, completed_steps, statistics_directory);
+            if (budget.samples != expected_budget_samples)
+                throw std::runtime_error("Checkpoint budget sample count is inconsistent.");
+            std::printf("Budget statistics restored | samples %zu\n", budget.samples);
+        }
+    }
+
     const auto saveResults = [&](const bool save_state)
     {
+        // The budget thread reads the host moments that the checkpoint overwrites.
+        waitBudgetStatistics(budget);
+
         std::vector<std::filesystem::path> results;
 
         if (save_state)
@@ -333,6 +367,10 @@ void runSimulation()
                 results.push_back(writeLocalFieldStatistics(snapshot, statistics_directory));
             }
         }
+
+        if constexpr (BUDGET_ENABLED)
+            if (budget.samples > 0)
+                results.push_back(writeBudgetStatistics(budget, completed_steps, statistics_directory));
 
         if constexpr (BMBC_ENABLED)
         {
@@ -512,6 +550,29 @@ void runSimulation()
             }
         }
 
+        if constexpr (BUDGET_ENABLED)
+        {
+            const bool budget_sample_due =
+                inside_stats_window &&
+                (completed_steps - stats_start_step) % BUDGET_SAMPLE_INTERVAL == 0;
+
+            if (budget_sample_due)
+            {
+                std::vector<int> devices;
+                std::vector<cudaStream_t> streams;
+                for (int gpu = 0; gpu < NUM_GPUS; ++gpu)
+                {
+                    DeviceDomain &domain = *domains[gpu];
+                    checkCuda(cudaSetDevice(domain.device_id));
+                    if constexpr (NUM_GPUS == 2)
+                        checkCuda(cudaStreamWaitEvent(domain.stream, domain.interior_complete, 0));
+                    devices.push_back(domain.device_id);
+                    streams.push_back(NUM_GPUS == 2 ? domain.stream : nullptr);
+                }
+                sampleBudgetStatistics(budget, current, devices, streams);
+            }
+        }
+
         const bool save_vti = outputDue<SAVE_VTI_OUTPUT, OUTPUT_INTERVAL>(completed_steps);
         const bool save_binary = outputDue<SAVE_BINARY_OUTPUT, BINARY_OUTPUT_INTERVAL_VALUE>(completed_steps);
         const bool save_kinetic_energy = outputDue<SAVE_KINETIC_ENERGY_OUTPUT, KINETIC_ENERGY_INTERVAL>(completed_steps);
@@ -545,6 +606,7 @@ void runSimulation()
 
         if (save_vti || save_binary || save_checkpoint)
         {
+            waitBudgetStatistics(budget);
             for (int subdomain_id = 0; subdomain_id < NUM_GPUS; ++subdomain_id)
             {
                 checkCuda(cudaSetDevice(domains[subdomain_id]->device_id));
@@ -618,6 +680,20 @@ void runSimulation()
         }
     }
 
+    if constexpr (BUDGET_ENABLED)
+    {
+        waitBudgetStatistics(budget);
+        if (budget.samples != samplesThroughStep(completed_steps, BUDGET_SAMPLE_INTERVAL))
+            throw std::runtime_error("Budget sample count mismatch");
+        std::printf(
+            "Budget | samples %zu | per sample: copy %.3f s, waiting %.3f s, averaging %.3f s\n",
+            budget.samples,
+            budget.copy_seconds / static_cast<double>(std::max<size_t>(budget.samples, 1)),
+            budget.wait_seconds / static_cast<double>(std::max<size_t>(budget.samples, 1)),
+            budget.average_seconds / static_cast<double>(std::max<size_t>(budget.samples, 1)));
+        freeBudgetStatistics(budget);
+    }
+
     // Release local field statistics buffers.
     if constexpr (STATS_ENABLED)
     {
@@ -637,6 +713,7 @@ void runSimulation()
         checkCuda(cudaSetDevice(domain.device_id));
         freeMomentHalos(domain);
         freeNodeTypes(domain);
+        releaseSharedHostMoments(domain.next_state);
         freeLBMState(domain.state);
         freeLBMState(domain.next_state);
     }

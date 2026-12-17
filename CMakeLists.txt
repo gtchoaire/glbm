@@ -63,6 +63,20 @@ function(read_config key variable)
     message(FATAL_ERROR "Missing '${key}' in ${LBM_CONFIG_FILE}")
 endfunction()
 
+function(read_optional_config key variable default)
+    foreach(line IN LISTS LBM_CONFIG)
+        string(REGEX REPLACE "[ \t]*#.*$" "" line "${line}")
+        if(line MATCHES "^[ \t]*${key}[ \t]*=[ \t]*(.*)$")
+            set(value "${CMAKE_MATCH_1}")
+            string(STRIP "${value}" value)
+            string(REGEX REPLACE "^\"(.*)\"$" "\\1" value "${value}")
+            set(${variable} "${value}" PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+    set(${variable} "${default}" PARENT_SCOPE)
+endfunction()
+
 read_config(num_gpus NUM_GPUS)
 read_config(n_size N_SIZE)
 read_config(aspect_ratio SAR)
@@ -91,6 +105,13 @@ read_config(enabled STATISTICS_ENABLED)
 read_config(start_t_star STATISTICS_START_T_STAR)
 read_config(end_t_star STATISTICS_END_T_STAR)
 read_config(sample_interval STATISTICS_SAMPLE_INTERVAL)
+
+# Host-side full-volume averages for the TKE budget (optional section).
+read_optional_config(budget_enabled BUDGET_ENABLED false)
+read_optional_config(budget_sample_interval BUDGET_SAMPLE_INTERVAL 1)
+if(NOT BUDGET_SAMPLE_INTERVAL MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "budget.budget_sample_interval must be a positive integer")
+endif()
 
 # BMBC configuration
 read_config(bmbc_enabled BMBC_ENABLED)
@@ -121,13 +142,13 @@ foreach(variable
         NUM_GPUS SIMULATION_STEPS PRINT_INTERVAL
         BLOCK_X BLOCK_Y BLOCK_Z SAVE_VTI SAVE_BINARY SAVE_KINETIC_ENERGY
         KINETIC_ENERGY_INTERVAL CHECKPOINT_INTERVAL CHECKPOINT_PATH RESTART_PATH
-        STATISTICS_ENABLED BMBC_ENABLED)
+        STATISTICS_ENABLED BMBC_ENABLED BUDGET_ENABLED)
     if(DEFINED LBM_${variable}_OVERRIDE)
         set(${variable} "${LBM_${variable}_OVERRIDE}")
     endif()
 endforeach()
 
-foreach(variable STATISTICS_ENABLED BMBC_ENABLED)
+foreach(variable STATISTICS_ENABLED BMBC_ENABLED BUDGET_ENABLED)
     if(${variable})
         set(${variable} 1)
     else()
@@ -171,6 +192,7 @@ set(GLBM_CORE_SOURCES
     src/localFieldStatisticsIO.cu
     src/bmbc.cu
     src/bmbcIO.cu
+    src/budgetStatistics.cu
 )
 
 # These files include CUDA headers and device-side declarations.
@@ -238,6 +260,8 @@ target_compile_definitions(glbm_simulation PRIVATE
     BMBC_INITIAL_CAPACITY_BLOCKS_VALUE=${BMBC_INITIAL_CAPACITY_BLOCKS}
     BMBC_REPORT_INTERVAL_BLOCKS_VALUE=${BMBC_REPORT_INTERVAL_BLOCKS}
     BMBC_ENABLED_VALUE=${BMBC_ENABLED}
+    BUDGET_ENABLED_VALUE=${BUDGET_ENABLED}
+    BUDGET_SAMPLE_INTERVAL_VALUE=${BUDGET_SAMPLE_INTERVAL}
 )
 
 target_compile_definitions(glbm_output PRIVATE
@@ -253,6 +277,8 @@ target_compile_definitions(glbm_output PRIVATE
     BMBC_SAMPLE_INTERVAL_VALUE=${BMBC_SAMPLE_INTERVAL}
     BMBC_BLOCK_SAMPLES_VALUE=${BMBC_BLOCK_SAMPLES}
     CHECKPOINT_INTERVAL_VALUE=${CHECKPOINT_INTERVAL}
+    BUDGET_ENABLED_VALUE=${BUDGET_ENABLED}
+    BUDGET_SAMPLE_INTERVAL_VALUE=${BUDGET_SAMPLE_INTERVAL}
 )
 
 set_target_properties(glbm PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
